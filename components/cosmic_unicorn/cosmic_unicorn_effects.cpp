@@ -16,6 +16,7 @@ namespace esphome::cosmic_unicorn {
 static const char *const EFFECT_NAMES[] = {
     "Plasma", "Fire",    "Lava lamp", "Snow",   "Rain",           "Starfield",
     "Stars",  "Game of Life", "Lines", "Circles", "Aurora", "Super computer",
+    "Colour life",
 };
 
 const char *EffectRenderer::effect_name(size_t index) {
@@ -219,7 +220,7 @@ void EffectRenderer::render(display::Display &it, size_t effect, float speed) {
       this->stars_(dt);
       break;
     case GAME_OF_LIFE:
-      this->life_(dt);
+      this->life_(dt, false);
       break;
     case LINES:
       this->lines_(this->time_, dt);
@@ -232,6 +233,9 @@ void EffectRenderer::render(display::Display &it, size_t effect, float speed) {
       break;
     case SUPER_COMPUTER:
       this->super_computer_(dt);
+      break;
+    case COLOUR_LIFE:
+      this->life_(dt, true);
       break;
   }
   this->reset_ = false;
@@ -481,11 +485,12 @@ void EffectRenderer::stars_(float dt) {
   }
 }
 
-// Game of Life with four colour families (QuadLife rules): a newborn cell takes the colour
+// Game of Life. Classic: cells coloured by age (white flash, then cyan to violet).
+// Colour life: four colour families (QuadLife rules): a newborn cell takes the colour
 // most of its three parents share, or the fourth colour if all three differ. The palette
 // slowly drifts around the colour wheel, cells get a little deeper with age, newborns
 // flash brighter, and dead cells leave a fading trail in their own colour.
-void EffectRenderer::life_(float dt) {
+void EffectRenderer::life_(float dt, bool colour) {
   auto seed = [this]() {
     // seed each quadrant mostly with one colour so the families meet in the middle
     for (int y = 0; y < H; y++)
@@ -558,6 +563,20 @@ void EffectRenderer::life_(float dt) {
     this->stuck_ = repeat ? this->stuck_ + 1 : 0;
     if (alive == 0 || this->stuck_ > 15 || this->gen_ > 800)
       seed();
+  }
+  if (!colour) {
+    for (int y = 0; y < H; y++)
+      for (int x = 0; x < W; x++) {
+        const uint8_t age = this->grid_[y][x];
+        if (!age)
+          continue;
+        // newborn cells flash white, then cool from cyan through blue to violet
+        if (age == 1)
+          this->set_(x, y, Color(220, 255, 255));
+        else
+          this->set_(x, y, hsv8(128 + std::min<int>(age * 3, 80), 230, 255 - std::min<int>(age, 60)));
+      }
+    return;
   }
   // palette: four hues spread around the wheel, rotating slowly as a whole
   const uint8_t drift = (uint8_t) (this->time_ * 4.0f);
