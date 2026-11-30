@@ -1,0 +1,29 @@
+# Home Assistant automation: send every new ESA/Webb image to the Cosmic Unicorn's
+# "Space picture" mode (see README, "Space picture").
+#
+# Needs the Feedreader integration (Settings -> Devices & services -> Add integration)
+# with the feed https://feeds.feedburner.com/esawebb/images/
+#
+# The image is shrunk to a 32x32 PNG by the wsrv.nl resize service, because the
+# originals (a few hundred kB of JPEG) are far too large for the Pico.
+alias: Cosmic Unicorn – newest ESA/Webb picture
+description: Sends every new image from the ESA/Webb feed to the Space picture mode.
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: event
+    event_type: feedreader
+    event_data:
+      feed_url: https://feeds.feedburner.com/esawebb/images/
+actions:
+  - variables:
+      # https://esawebb.org/images/weic2624a/ -> weic2624a
+      image_id: "{{ trigger.event.data.link.rstrip('/').split('/') | last }}"
+  - action: esphome.cosmic_unicorn_show_space_picture
+    data:
+      url: >-
+        https://wsrv.nl/?url={{ ('https://cdn.esawebb.org/archives/images/screen/'
+        ~ image_id ~ '.jpg') | urlencode }}&w=32&h=32&fit=cover&output=png
+      title: "{{ trigger.event.data.title }}"
+  # several entries at once (e.g. right after setting up the feed): the first one counts
+  - delay: 10

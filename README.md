@@ -21,6 +21,7 @@ Every pixel is full RGB with 14-bit gamma-corrected brightness, done by the PIO 
   every Home Assistant condition (`cosmic_unicorn::draw_weather_icon`, large 12×12 animated or small 5×5)
 - animated GIFs downloaded at runtime (`cosmic_unicorn.play_gif`), scaled to fit; pictures (PNG/JPEG) via ESPHome's
   `online_image`, both pushable from Home Assistant
+- a "Space picture" mode in the example: Home Assistant pushes every new ESA/Webb image (see below)
 - 13 built-in full-screen effects (Plasma, Fire, Lava lamp, Snow, Rain, Starfield, Stars, Game of Life, Lines,
   Circles, Aurora, Super computer, Colour life), with afterglow trails, drawn with `id(unicorn).render_effect(it, index, speed)`
 - buttons: plain `gpio` binary sensors (pins below)
@@ -146,6 +147,30 @@ action: esphome.cosmic_unicorn_clear_media
 
 Files in Home Assistant's `config/www/` folder are served at `http://<ha-ip>:8123/local/`. Plain `http://` on the
 LAN is the most reliable; HTTPS works but without certificate checks.
+
+### Space picture
+
+[`example.yaml`](example.yaml) has a "Space picture" mode (the last entry of the Mode select) that shows a picture
+Home Assistant sends to it, e.g. the newest image from the [ESA/Webb](https://esawebb.org/images/) feed:
+
+```yaml
+action: esphome.cosmic_unicorn_show_space_picture
+data:
+  url: https://wsrv.nl/?url=https%3A//cdn.esawebb.org/archives/images/screen/weic2624a.jpg&w=32&h=32&fit=cover&output=png
+  title: Cassiopeia A (MIRI image)
+```
+
+- The URL is kept in the "Space picture URL" text entity (stored in flash), so the picture comes back after a
+  restart; it can also be set by hand. "Space picture status" (diagnostic) shows what happened last.
+- Full-size originals are far too large for the Pico, so the URL goes through the free
+  [wsrv.nl](https://wsrv.nl) resize service, which returns a 32×32 PNG.
+- [`examples/esa-webb-automation.yaml`](examples/esa-webb-automation.yaml) is a ready-made automation: add the
+  Feedreader integration with `https://feeds.feedburner.com/esawebb/images/`, then paste the automation in YAML mode.
+  Test it by firing a `feedreader` event (Developer tools → Events) with `feed_url`, `title` and `link`
+  (e.g. `https://esawebb.org/images/weic2624a/`).
+- Why not fetch feeds on the device: ESPHome's HTTP client on the RP2040 returns an empty body for chunked
+  responses (most feeds and APIs), and larger response buffers don't fit next to the display. Plain image
+  downloads work fine, so Home Assistant does the feed and the device only downloads the picture.
 
 ### Actions
 
