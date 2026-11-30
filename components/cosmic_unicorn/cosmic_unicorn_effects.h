@@ -84,6 +84,7 @@ class EffectRenderer {
   static constexpr int MAX_PARTICLES = 64;
   Particle parts_[MAX_PARTICLES]{};
   uint8_t grid_[H][W]{};  // game of life: 0 dead, otherwise age
+  uint8_t species_[H][W]{};  // game of life: colour family 0..3 (QuadLife)
   float step_acc_{0};
   uint32_t gen_{0};
   uint32_t hist_[4]{};
