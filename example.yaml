@@ -413,6 +413,7 @@ select:
       - Circles
       - Aurora
       - Super computer
+      - Colour life
 
   - platform: template
     id: anim_a

@@ -34,6 +34,7 @@ class EffectRenderer {
     CIRCLES,
     AURORA,
     SUPER_COMPUTER,
+    COLOUR_LIFE,
     EFFECT_COUNT,
   };
 
@@ -62,7 +63,7 @@ class EffectRenderer {
   void rain_(float dt);
   void starfield_(float dt);
   void stars_(float dt);
-  void life_(float dt);
+  void life_(float dt, bool colour);
   void lines_(float t, float dt);
   void circles_(float t, float dt);
   void aurora_(float t);
