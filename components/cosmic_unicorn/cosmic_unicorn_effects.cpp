@@ -481,12 +481,19 @@ void EffectRenderer::stars_(float dt) {
   }
 }
 
-// Game of Life: cells coloured by age, dead cells fade out.
+// Game of Life with four colour families (QuadLife rules): a newborn cell takes the colour
+// most of its three parents share, or the fourth colour if all three differ. The palette
+// slowly drifts around the colour wheel, cells get a little deeper with age, newborns
+// flash brighter, and dead cells leave a fading trail in their own colour.
 void EffectRenderer::life_(float dt) {
   auto seed = [this]() {
+    // seed each quadrant mostly with one colour so the families meet in the middle
     for (int y = 0; y < H; y++)
-      for (int x = 0; x < W; x++)
+      for (int x = 0; x < W; x++) {
         this->grid_[y][x] = (xorshift() % 100) < 33 ? 1 : 0;
+        const uint8_t home = (uint8_t) ((y >= H / 2) * 2 + (x >= W / 2));
+        this->species_[y][x] = (xorshift() % 100) < 80 ? home : (uint8_t) (xorshift() % 4);
+      }
     this->gen_ = 0;
     this->stuck_ = 0;
     memset(this->hist_, 0, sizeof(this->hist_));
@@ -500,27 +507,46 @@ void EffectRenderer::life_(float dt) {
   if (this->step_acc_ >= 0.18f) {
     this->step_acc_ = 0;
     uint8_t next[H][W];
+    uint8_t next_sp[H][W];
     int alive = 0;
     uint32_t hash = 2166136261u;
     for (int y = 0; y < H; y++) {
       for (int x = 0; x < W; x++) {
         int n = 0;
+        uint8_t counts[4] = {0, 0, 0, 0};
         for (int dy = -1; dy <= 1; dy++)
           for (int dx = -1; dx <= 1; dx++)
-            if (dx || dy)
-              n += this->grid_[(y + dy + H) % H][(x + dx + W) % W] ? 1 : 0;
+            if (dx || dy) {
+              const int yy = (y + dy + H) % H, xx = (x + dx + W) % W;
+              if (this->grid_[yy][xx]) {
+                n++;
+                counts[this->species_[yy][xx] & 3]++;
+              }
+            }
         const uint8_t cur = this->grid_[y][x];
         uint8_t nv = 0;
-        if (cur && (n == 2 || n == 3))
+        uint8_t sp = this->species_[y][x];
+        if (cur && (n == 2 || n == 3)) {
           nv = cur < 255 ? cur + 1 : 255;
-        else if (!cur && n == 3)
+        } else if (!cur && n == 3) {
           nv = 1;
+          sp = 255;
+          for (uint8_t i = 0; i < 4; i++)
+            if (counts[i] >= 2)
+              sp = i;
+          if (sp == 255)  // three different parents: the missing colour is born
+            for (uint8_t i = 0; i < 4; i++)
+              if (!counts[i])
+                sp = i;
+        }
         next[y][x] = nv;
+        next_sp[y][x] = sp;
         alive += nv ? 1 : 0;
         hash = (hash ^ (nv ? 1 : 0)) * 16777619u;
       }
     }
     memcpy(this->grid_, next, sizeof(this->grid_));
+    memcpy(this->species_, next_sp, sizeof(this->species_));
     this->gen_++;
     bool repeat = false;
     for (auto h : this->hist_)
@@ -533,16 +559,18 @@ void EffectRenderer::life_(float dt) {
     if (alive == 0 || this->stuck_ > 15 || this->gen_ > 800)
       seed();
   }
+  // palette: four hues spread around the wheel, rotating slowly as a whole
+  const uint8_t drift = (uint8_t) (this->time_ * 4.0f);
   for (int y = 0; y < H; y++)
     for (int x = 0; x < W; x++) {
       const uint8_t age = this->grid_[y][x];
       if (!age)
         continue;
-      // newborn cells flash white, then cool from cyan through blue to violet
+      const uint8_t hue = (uint8_t) (drift + (this->species_[y][x] & 3) * 64);
       if (age == 1)
-        this->set_(x, y, Color(220, 255, 255));
+        this->set_(x, y, hsv8(hue, 90, 255));  // newborn: pale flash of its colour
       else
-        this->set_(x, y, hsv8(128 + std::min<int>(age * 3, 80), 230, 255 - std::min<int>(age, 60)));
+        this->set_(x, y, hsv8(hue, 235, 255 - std::min<int>(age * 2, 90)));
     }
 }
 
