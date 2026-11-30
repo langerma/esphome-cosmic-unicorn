@@ -24,10 +24,32 @@ api:
   #   action: esphome.cosmic_unicorn_show_image  data: {url: "http://...", seconds: 15}
   #   action: esphome.cosmic_unicorn_show_gif    data: {url: "http://...", seconds: 15}
   # seconds: 0 = keep showing until clear_media / the next one
+  # Space picture mode (Home Assistant sends the newest ESA/Webb image):
+  #   action: esphome.cosmic_unicorn_show_space_picture  data: {url: "https://...", title: "..."}
   on_client_connected:
     - delay: 10s
     - script.execute: fetch_forecast
+    # after a restart: download the last space picture again (its URL is kept in flash)
+    - delay: 10s
+    - if:
+        condition:
+          lambda: return !id(space_ready) && !id(space_url).state.empty();
+        then:
+          - online_image.set_url:
+              id: space_image
+              url: !lambda return id(space_url).state;
   actions:
+    - action: show_space_picture
+      variables:
+        url: string
+        title: string
+      then:
+        - lambda: |-
+            id(space_title) = title;
+            id(space_status).publish_state("Downloading: " + title);
+        - text.set:
+            id: space_url
+            value: !lambda return url;
     - action: show_image
       variables:
         url: string
@@ -83,6 +105,13 @@ globals:
     initial_value: '0'
   # daily forecast as "condition,high,low;..." (today first), filled by fetch_forecast
   - id: wx_forecast
+    type: std::string
+    initial_value: '""'
+  # space picture: downloaded yet, its title
+  - id: space_ready
+    type: bool
+    initial_value: 'false'
+  - id: space_title
     type: std::string
     initial_value: '""'
 
@@ -142,7 +171,7 @@ script:
           }
 
 http_request:
-  timeout: 10s
+  timeout: 30s   # the first wsrv.nl request has to fetch the full-size original first
   verify_ssl: false   # not supported on RP2040; prefer plain http:// URLs on the LAN
 
 image:
@@ -159,6 +188,22 @@ image:
           id(image_until) = id(image_seconds) > 0 ? millis() + id(image_seconds) * 1000 : 0;
     on_error:
       - logger.log: "Image download failed"
+  - platform: online_image
+    id: space_image
+    url: "https://wsrv.nl/"   # replaced via the Space picture URL text
+    format: PNG
+    type: RGB565
+    resize: 32x32
+    buffer_size: 4096
+    on_download_finished:
+      - lambda: |-
+          id(space_ready) = true;
+          id(space_status).publish_state(id(space_title).empty() ? "Showing" : "Showing: " + id(space_title));
+    on_error:
+      - logger.log: "Space picture download failed"
+      - text_sensor.template.publish:
+          id: space_status
+          state: Picture download failed
 
 interval:
   - interval: 30min
@@ -170,6 +215,12 @@ text_sensor:
     id: wx_condition
     entity_id: weather.home
     internal: true
+  - platform: template
+    id: space_status
+    name: Space picture status
+    icon: mdi:telescope
+    entity_category: diagnostic
+    update_interval: never
 
 font:
   - file: "gfonts://Silkscreen"
@@ -259,14 +310,21 @@ display:
         }
       }
 
-      // ---- mode: clock or one of the built-in effects ----
+      // ---- mode: clock, weather, the built-in effects, then the space picture ----
       auto mode_idx = id(display_mode).active_index();
       const int mode = mode_idx.has_value() ? (int) *mode_idx : 0;
+      const int effects = (int) id(unicorn).effect_count();
       auto now = id(ha_time).now();
       if (media) {
         // nothing else underneath
-      } else if (mode > 1) {
+      } else if (mode > 1 && mode - 2 < effects) {
         id(unicorn).render_effect(it, mode - 2, id(effect_speed).state);
+      } else if (mode > 1) {
+        // ---- space picture (pushed by Home Assistant, see README) ----
+        if (id(space_ready))
+          it.image(0, 0, id(space_image));
+        else
+          it.print(16, 16, id(pixel), Color(80, 80, 80), TextAlign::CENTER, "...");
       } else if (mode == 1 && now.is_valid()) {
         // ---- weather face: time, current weather, next two days ----
         using namespace cosmic_unicorn;
@@ -397,7 +455,7 @@ select:
     icon: mdi:animation-play
     optimistic: true
     restore_value: true
-    # order matters: 0 clock, 1 weather, from 2 on the component's effects
+    # order matters: 0 clock, 1 weather, from 2 on the component's effects, then the space picture
     options:
       - Clock
       - Weather
@@ -414,7 +472,7 @@ select:
       - Aurora
       - Super computer
       - Colour life
-
+      - Space picture
   - platform: template
     id: anim_a
     name: Button A animation
@@ -451,6 +509,22 @@ select:
     restore_value: true
     initial_option: Spinner
     options: [None, Ripple, Confetti, Rainbow wipe, Spinner, Ring]
+
+# URL of the space picture (32x32 PNG), kept in flash; setting it downloads the picture
+text:
+  - platform: template
+    id: space_url
+    name: Space picture URL
+    icon: mdi:telescope
+    entity_category: config
+    mode: text
+    max_length: 255
+    optimistic: true
+    restore_value: true
+    on_value:
+      - online_image.set_url:
+          id: space_image
+          url: !lambda return x;
 
 switch:
   - platform: template
